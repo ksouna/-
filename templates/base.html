@@ -1,0 +1,119 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}智慧停车管理系统{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/parking.css' %}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+{% csrf_token %}
+<nav class="navbar navbar-expand-lg navbar-dark sp-navbar sticky-top">
+    <div class="container-fluid px-3 px-lg-4">
+        <a class="navbar-brand d-flex align-items-center gap-2" href="{% url 'parking:dashboard' %}">
+            <span class="brand-logo">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+                    <path d="M8 16V8h4.2a2.6 2.6 0 0 1 0 5.2H8"></path>
+                </svg>
+            </span>
+            <span class="brand-text">智慧停车管理系统</span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="mainNav">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-lg-1">
+                <li class="nav-item">
+                    <a class="nav-link {% if page == 'dashboard' %}active{% endif %}" href="{% url 'parking:dashboard' %}">数据看板</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if page == 'entry' %}active{% endif %}" href="{% url 'parking:entry' %}">车辆入场</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if page == 'exit' %}active{% endif %}" href="{% url 'parking:exit' %}">车辆出场</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if page == 'records' %}active{% endif %}" href="{% url 'parking:records' %}">停车记录</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if page == 'anomalies' %}active{% endif %}" href="{% url 'parking:anomalies' %}">
+                        异常台账 <span class="badge rounded-pill text-bg-danger d-none" id="navAnomalyBadge">0</span>
+                    </a>
+                </li>
+                {% if is_admin %}
+                <li class="nav-item">
+                    <a class="nav-link {% if page == 'vehicles' %}active{% endif %}" href="{% url 'parking:vehicles' %}">车辆档案</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if page == 'cards' %}active{% endif %}" href="{% url 'parking:monthly_cards' %}">月卡管理</a>
+                </li>
+                {% endif %}
+                {% if is_admin %}
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle {% if page == 'settings' or page == 'logs' %}active{% endif %}"
+                       href="#" role="button" data-bs-toggle="dropdown">系统设置</a>
+                    <ul class="dropdown-menu dropdown-menu-dark">
+                        <li><a class="dropdown-item" href="{% url 'parking:settings' %}">车位与计费规则</a></li>
+                        <li><a class="dropdown-item" href="{% url 'parking:logs' %}">操作日志</a></li>
+                    </ul>
+                </li>
+                {% endif %}
+            </ul>
+            <ul class="navbar-nav">
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" role="button" data-bs-toggle="dropdown">
+                        <span class="avatar">{{ user.username|slice:":1"|upper }}</span>
+                        <span class="d-none d-lg-inline">{{ user.username }}</span>
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark">
+                        <li><span class="dropdown-item-text small text-secondary">角色：{{ role_label }}</span></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" href="{% url 'parking:logout' %}">退出登录</a></li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="container-fluid px-3 px-lg-4 py-4">
+    {% block content %}{% endblock %}
+</main>
+
+<footer class="text-center text-secondary small py-4">
+    智慧停车管理系统 · Django 4.2 + MySQL 8 + Bootstrap 5 · 本地离线运行
+</footer>
+
+<!-- 通用确认弹窗 -->
+<div class="modal fade" id="confirmModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-body">
+                <div class="d-flex gap-3">
+                    <div class="confirm-icon">!</div>
+                    <div>
+                        <div class="fw-semibold mb-1" id="confirmTitle">操作确认</div>
+                        <div class="text-secondary small" id="confirmText"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-sm btn-danger" id="confirmOk">确定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="toast-container position-fixed top-0 end-0 p-3" id="toastArea" style="z-index:1080"></div>
+
+<script src="{% static 'vendor/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'js/app.js' %}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

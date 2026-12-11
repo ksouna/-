@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}操作日志 · 智慧停车管理系统{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">操作日志
+            <small>记录登录、出入场、补录、改价、导入等关键操作</small>
+        </h1>
+    </div>
+</div>
+
+<div class="sp-card">
+    <div class="card-body">
+        <div class="filter-bar mb-3">
+            <input type="text" class="form-control form-control-sm" id="keyword" placeholder="按操作人 / 动作 / 对象搜索">
+            <button class="btn btn-sm btn-primary" id="searchBtn">查询</button>
+            <button class="btn btn-sm btn-light" id="resetBtn">重置</button>
+            <span class="mini-note ms-auto" id="summary">共 0 条</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table sp-table">
+                <thead>
+                <tr>
+                    <th style="width:170px">时间</th>
+                    <th>操作人</th>
+                    <th>动作</th>
+                    <th>对象</th>
+                    <th>明细</th>
+                    <th>IP</th>
+                </tr>
+                </thead>
+                <tbody id="tableBody">
+                <tr><td colspan="6" class="empty-state">加载中…</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="pager"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    let currentPage = 1;
+    let keyword = '';
+
+    async function load(page) {
+        currentPage = page || currentPage;
+        const result = await PK.get('/api/logs/', { q: keyword, page: currentPage });
+        if (!result.status) return;
+        const data = result.data;
+        const body = document.getElementById('tableBody');
+        if (!data.list.length) {
+            body.innerHTML = '<tr><td colspan="6" class="empty-state">暂无日志</td></tr>';
+        } else {
+            body.innerHTML = data.list.map(function (item) {
+                return '<tr>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(item.created_at) + '</td>' +
+                    '<td>' + PK.escapeHtml(item.operator) + '</td>' +
+                    '<td><span class="status-badge status-parking">' + PK.escapeHtml(item.action) + '</span></td>' +
+                    '<td>' + PK.escapeHtml(item.target) + '</td>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(item.detail) + '</td>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(item.ip) + '</td>' +
+                    '</tr>';
+            }).join('');
+        }
+        document.getElementById('summary').textContent = '共 ' + data.total + ' 条';
+        PK.renderPager('pager', data, load);
+    }
+
+    document.getElementById('searchBtn').addEventListener('click', function () {
+        keyword = document.getElementById('keyword').value.trim();
+        load(1);
+    });
+    document.getElementById('keyword').addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            document.getElementById('searchBtn').click();
+        }
+    });
+    document.getElementById('resetBtn').addEventListener('click', function () {
+        document.getElementById('keyword').value = '';
+        keyword = '';
+        load(1);
+    });
+
+    load(1);
+})();
+</script>
+{% endblock %}

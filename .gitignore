@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Django
+staticfiles/
+db.sqlite3
+*.log
+.env
+
+# 运行时上传的图片（车辆照片、抓拍图），不提交仓库
+media/
+
+# 编辑器 / 系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 临时文件与截图
+.screenshots/
+*.tmp

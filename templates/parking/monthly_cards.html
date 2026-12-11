@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}月卡管理 · 智慧停车管理系统{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">月卡管理
+            <small>有效期内月卡车辆出场自动免费；支持 Excel 批量导入</small>
+        </h1>
+    </div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-primary btn-sm" id="importBtn">Excel 批量导入</button>
+        <button class="btn btn-primary btn-sm" id="addBtn">+ 新增月卡</button>
+    </div>
+</div>
+
+<div class="sp-card">
+    <div class="card-body">
+        <div class="filter-bar mb-3">
+            <input type="text" class="form-control form-control-sm" id="keyword" placeholder="搜索车牌 / 车主">
+            <select class="form-select form-select-sm" id="statusFilter">
+                <option value="">全部状态</option>
+                {% for value, label in status_choices %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+            <button class="btn btn-sm btn-primary" id="searchBtn">查询</button>
+            <button class="btn btn-sm btn-light" id="resetBtn">重置</button>
+            <span class="mini-note ms-auto" id="summary">共 0 张月卡</span>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table sp-table">
+                <thead>
+                <tr>
+                    <th>车牌号</th>
+                    <th>车主</th>
+                    <th>生效日期</th>
+                    <th>到期日期</th>
+                    <th>金额</th>
+                    <th>状态</th>
+                    <th>剩余天数</th>
+                    <th>备注</th>
+                    <th style="width:120px" class="text-end">操作</th>
+                </tr>
+                </thead>
+                <tbody id="tableBody">
+                <tr><td colspan="9" class="empty-state">加载中…</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="pager"></div>
+    </div>
+</div>
+
+<!-- 新增 / 编辑 -->
+<div class="modal fade" id="cardModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">新增月卡</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="cardForm" novalidate>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="cardId">
+                    <div class="mb-3">
+                        <label class="form-label">关联车辆 <span class="text-danger">*</span></label>
+                        <select class="form-select" name="vehicle" id="vehicleSelect">
+                            <option value="">请选择车辆</option>
+                            {% for vehicle in vehicles %}
+                            <option value="{{ vehicle.id }}">{{ vehicle.plate_number }}（{{ vehicle.owner_name }}）</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label">生效日期 <span class="text-danger">*</span></label>
+                            <input type="date" class="form-control" name="start_date">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">到期日期 <span class="text-danger">*</span></label>
+                            <input type="date" class="form-control" name="end_date">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">金额（元） <span class="text-danger">*</span></label>
+                            <input type="number" step="0.01" min="0" class="form-control" name="amount" value="0">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">状态</label>
+                            <select class="form-select" name="status">
+                                {% for value, label in status_choices %}
+                                <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">备注</label>
+                            <input type="text" class="form-control" name="remark" maxlength="128" placeholder="选填">
+                        </div>
+                    </div>
+                    <div class="alert alert-light border mt-3 mb-0 mini-note">
+                        提示：到期日期不能早于生效日期；同一车辆在重叠时间段内只能有一张有效月卡。
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary btn-sm">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Excel 导入 -->
+<div class="modal fade" id="importModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Excel 批量导入月卡</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="mini-note">表格列顺序：车牌号、生效日期、到期日期、金额(元)、备注</span>
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'parking:api_card_template' %}">下载模板</a>
+                </div>
+                <input type="file" class="form-control" id="importFile" accept=".xlsx">
+                <div class="alert alert-light border mt-3 mb-0 mini-note">
+                    导入规则：车牌已存在有效月卡的车辆会被跳过并统计；车牌格式错误或日期不合法的行会列入失败清单。
+                </div>
+                <div id="importResult" class="mt-3"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-primary btn-sm" id="importSubmit">开始导入</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const form = document.getElementById('cardForm');
+    const modalEl = document.getElementById('cardModal');
+    const modal = new bootstrap.Modal(modalEl);
+    const importModal = new bootstrap.Modal(document.getElementById('importModal'));
+    let currentPage = 1;
+    let keyword = '';
+    let statusFilter = '';
+
+    async function load(page) {
+        currentPage = page || currentPage;
+        const result = await PK.get('/api/monthly-cards/', { q: keyword, status: statusFilter, page: currentPage });
+        if (!result.status) return;
+        const data = result.data;
+        const body = document.getElementById('tableBody');
+        if (!data.list.length) {
+            body.innerHTML = '<tr><td colspan="9" class="empty-state">暂无月卡记录</td></tr>';
+        } else {
+            body.innerHTML = data.list.map(function (c) {
+                let statusClass = 'status-active';
+                if (c.status === 'cancelled') statusClass = 'status-cancelled';
+                else if (!c.is_valid) statusClass = 'status-expired';
+                const days = c.is_valid ? (c.days_left >= 0 ? c.days_left + ' 天' : '-') : '-';
+                return '<tr>' +
+                    '<td><span class="plate-tag">' + PK.escapeHtml(c.plate_number) + '</span></td>' +
+                    '<td>' + PK.escapeHtml(c.owner_name) + '</td>' +
+                    '<td>' + c.start_date + '</td>' +
+                    '<td>' + c.end_date + '</td>' +
+                    '<td>' + PK.money(c.amount) + ' 元</td>' +
+                    '<td><span class="status-badge ' + statusClass + '">' + c.status_label + '</span></td>' +
+                    '<td>' + days + '</td>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(c.remark || '') + '</td>' +
+                    '<td class="text-end">' +
+                    '<button class="btn btn-sm btn-outline-primary js-edit" data-id="' + c.id + '">编辑</button> ' +
+                    '<button class="btn btn-sm btn-outline-danger js-delete" data-id="' + c.id + '" data-plate="' + PK.escapeHtml(c.plate_number) + '">删除</button>' +
+                    '</td></tr>';
+            }).join('');
+        }
+        document.getElementById('summary').textContent = '共 ' + data.total + ' 张月卡';
+        PK.renderPager('pager', data, load);
+        bindRows(data.list);
+    }
+
+    function bindRows(list) {
+        document.querySelectorAll('.js-edit').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const card = list.find(c => String(c.id) === this.dataset.id);
+                if (card) openModal(card);
+            });
+        });
+        document.querySelectorAll('.js-delete').forEach(function (btn) {
+            btn.addEventListener('click', async function () {
+                const ok = await PK.confirm('确定删除「' + this.dataset.plate + '」的这张月卡吗？', '删除月卡');
+                if (!ok) return;
+                const result = await PK.post('/api/monthly-cards/' + this.dataset.id + '/delete/');
+                if (result.status) { PK.toast(result.message || '已删除'); load(currentPage); }
+                else PK.toast(result.error, 'error');
+            });
+        });
+    }
+
+    async function refreshVehicleOptions() {
+        const select = document.getElementById('vehicleSelect');
+        const current = select.value;
+        const result = await PK.get('/api/vehicles/', { page_size: 100 }, { silent: true });
+        if (!result.status) return;
+        select.innerHTML = '<option value="">请选择车辆</option>' + result.data.list.map(function (v) {
+            return '<option value="' + v.id + '">' + PK.escapeHtml(v.plate_number) + '（' + PK.escapeHtml(v.owner_name) + '）</option>';
+        }).join('');
+        select.value = current;
+    }
+
+    function openModal(card) {
+        PK.clearErrors(form);
+        form.reset();
+        document.getElementById('cardId').value = card ? card.id : '';
+        document.getElementById('modalTitle').textContent = card ? '编辑月卡' : '新增月卡';
+        refreshVehicleOptions().then(function () {
+            if (card) {
+                document.getElementById('vehicleSelect').value = card.vehicle_id;
+                form.start_date.value = card.start_date;
+                form.end_date.value = card.end_date;
+                form.amount.value = card.amount;
+                form.status.value = card.status;
+                form.remark.value = card.remark || '';
+            } else {
+                const today = new Date();
+                form.start_date.value = today.toISOString().slice(0, 10);
+            }
+        });
+        modal.show();
+    }
+
+    form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        const result = await PK.post('/api/monthly-cards/save/', new FormData(form));
+        if (result.status) {
+            modal.hide();
+            PK.toast(result.message || '保存成功');
+            load(currentPage);
+        } else {
+            PK.showErrors(form, result.errors);
+            PK.toast(result.error || '保存失败', 'error');
+        }
+    });
+
+    document.getElementById('addBtn').addEventListener('click', function () { openModal(null); });
+    document.getElementById('searchBtn').addEventListener('click', function () {
+        keyword = document.getElementById('keyword').value.trim();
+        statusFilter = document.getElementById('statusFilter').value;
+        load(1);
+    });
+    document.getElementById('keyword').addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            document.getElementById('searchBtn').click();
+        }
+    });
+    document.getElementById('resetBtn').addEventListener('click', function () {
+        document.getElementById('keyword').value = '';
+        document.getElementById('statusFilter').value = '';
+        keyword = ''; statusFilter = '';
+        load(1);
+    });
+
+    document.getElementById('importBtn').addEventListener('click', function () {
+        document.getElementById('importFile').value = '';
+        document.getElementById('importResult').innerHTML = '';
+        importModal.show();
+    });
+
+    document.getElementById('importSubmit').addEventListener('click', async function () {
+        const file = document.getElementById('importFile').files[0];
+        if (!file) { PK.toast('请先选择 Excel 文件', 'warning'); return; }
+        const formData = new FormData();
+        formData.append('file', file);
+        const btn = this;
+        btn.disabled = true;
+        btn.textContent = '导入中…';
+        const result = await PK.post('/api/monthly-cards/import/', formData);
+        btn.disabled = false;
+        btn.textContent = '开始导入';
+        const box = document.getElementById('importResult');
+        if (!result.status) {
+            box.innerHTML = '<div class="alert alert-danger mb-0">' + PK.escapeHtml(result.error || '导入失败') + '</div>';
+            return;
+        }
+        const data = result.data;
+        let html = '<div class="alert alert-success mb-2">导入完成：成功 <b>' + data.imported +
+            '</b> 条，跳过 <b>' + data.skipped + '</b> 条（已有有效月卡），失败 <b>' + data.failed.length +
+            '</b> 条，新建车辆 <b>' + data.created_vehicles + '</b> 辆。</div>';
+        if (data.failed.length) {
+            html += '<div class="alert alert-warning mb-0"><div class="fw-semibold mb-1">失败明细：</div><ul class="mb-0 ps-3">' +
+                data.failed.map(function (item) { return '<li>' + PK.escapeHtml(item) + '</li>'; }).join('') + '</ul></div>';
+        }
+        box.innerHTML = html;
+        load(1);
+    });
+
+    load(1);
+})();
+</script>
+{% endblock %}

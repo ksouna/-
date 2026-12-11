@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}数据看板 · 智慧停车管理系统{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">数据看板
+            <small><span id="lotName">停车场</span> · 数据统计时间 <span id="updatedAt">--</span></small>
+        </h1>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'parking:records' %}">停车台账</a>
+        <button class="btn btn-primary btn-sm" id="refreshBtn">刷新数据</button>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="metric-card" style="--accent:#38bdf8">
+            <div class="metric-label">今日入场</div>
+            <div class="metric-value" id="mEntries">-<small>辆</small></div>
+            <div class="metric-foot">含人工录入</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="metric-card" style="--accent:#22c55e">
+            <div class="metric-label">今日出场</div>
+            <div class="metric-value" id="mExits">-<small>辆</small></div>
+            <div class="metric-foot">已完成结算</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="metric-card" style="--accent:#6366f1">
+            <div class="metric-label">在场车辆</div>
+            <div class="metric-value" id="mOnSite">-<small>辆</small></div>
+            <div class="metric-foot">总车位 <span id="mTotal">-</span> 个</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="metric-card" style="--accent:#f59e0b">
+            <div class="metric-label">车位占用率</div>
+            <div class="metric-value" id="mOccupancy">-<small>%</small></div>
+            <div class="metric-foot">实时占用情况</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="metric-card" style="--accent:#10b981">
+            <div class="metric-label">今日收入</div>
+            <div class="metric-value" id="mIncome">-<small>元</small></div>
+            <div class="metric-foot">已收费记录合计</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="metric-card" style="--accent:#ef4444">
+            <div class="metric-label">待处理异常</div>
+            <div class="metric-value" id="mAnomalies">-<small>条</small></div>
+            <div class="metric-foot"><a href="{% url 'parking:anomalies' %}" class="text-decoration-none">去处理 →</a></div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="sp-card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>近 7 日收入趋势</span>
+                <span class="mini-note">点击某一天查看当日流水</span>
+            </div>
+            <div class="card-body">
+                <div class="chart-box" id="incomeChart"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-4">
+        <div class="sp-card h-100">
+            <div class="card-header">车型分布</div>
+            <div class="card-body">
+                <div class="chart-box" id="carTypeChart"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-7">
+        <div class="sp-card h-100">
+            <div class="card-header">今日 24 小时进场分布</div>
+            <div class="card-body">
+                <div class="chart-box sm" id="hourlyChart"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-5">
+        <div class="sp-card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>最近停车记录</span>
+                <a class="mini-note text-decoration-none" href="{% url 'parking:records' %}">全部 →</a>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table sp-table">
+                        <thead><tr><th>车牌</th><th>入场</th><th>状态</th><th class="text-end">金额</th></tr></thead>
+                        <tbody id="recentBody">
+                        <tr><td colspan="4" class="empty-state">加载中…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-6">
+        <div class="sp-card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>待处理异常</span>
+                <a class="mini-note text-decoration-none" href="{% url 'parking:anomalies' %}">异常台账 →</a>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table sp-table">
+                        <thead><tr><th>车牌</th><th>类型</th><th>时间</th></tr></thead>
+                        <tbody id="anomalyBody">
+                        <tr><td colspan="3" class="empty-state">加载中…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-6">
+        <div class="sp-card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>月卡到期提醒（7 天内）</span>
+                <a class="mini-note text-decoration-none" href="{% url 'parking:monthly_cards' %}">月卡管理 →</a>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table sp-table">
+                        <thead><tr><th>车牌</th><th>到期日</th><th class="text-end">剩余</th></tr></thead>
+                        <tbody id="cardBody">
+                        <tr><td colspan="3" class="empty-state">加载中…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'vendor/echarts.min.js' %}"></script>
+<script>
+(function () {
+    let incomeChart = null, carTypeChart = null, hourlyChart = null;
+
+    function ensureCharts() {
+        if (!incomeChart) incomeChart = echarts.init(document.getElementById('incomeChart'));
+        if (!carTypeChart) carTypeChart = echarts.init(document.getElementById('carTypeChart'));
+        if (!hourlyChart) hourlyChart = echarts.init(document.getElementById('hourlyChart'));
+    }
+
+    function renderIncome(trend) {
+        incomeChart.setOption({
+            tooltip: { trigger: 'axis', valueFormatter: v => Number(v).toFixed(2) + ' 元' },
+            grid: { left: 46, right: 20, top: 30, bottom: 34 },
+            xAxis: { type: 'category', data: trend.map(i => i.date), boundaryGap: false },
+            yAxis: { type: 'value', name: '元', splitLine: { lineStyle: { color: '#eef2f8' } } },
+            series: [{
+                type: 'line', smooth: true, symbolSize: 8,
+                data: trend.map(i => i.amount),
+                itemStyle: { color: '#0ea5e9' },
+                lineStyle: { width: 3, color: '#0ea5e9' },
+                areaStyle: {
+                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                        { offset: 0, color: 'rgba(14,165,233,.30)' },
+                        { offset: 1, color: 'rgba(14,165,233,.02)' }
+                    ])
+                }
+            }]
+        }, true);
+        incomeChart.off('click');
+        // 图表联动：点击某日收入 -> 停车记录页按该日筛选
+        incomeChart.on('click', function (params) {
+            const item = trend[params.dataIndex];
+            if (item && item.full_date) {
+                window.location.href = '/records/?date_from=' + item.full_date + '&date_to=' + item.full_date;
+            }
+        });
+    }
+
+    function renderCarType(items) {
+        if (!items.length) {
+            carTypeChart.setOption({
+                title: { text: '暂无车辆数据', left: 'center', top: 'middle', textStyle: { color: '#94a3b8', fontSize: 14 } }
+            }, true);
+            return;
+        }
+        carTypeChart.setOption({
+            tooltip: { trigger: 'item', formatter: '{b}：{c} 辆（{d}%）' },
+            legend: { bottom: 0, icon: 'circle', itemWidth: 8, itemHeight: 8 },
+            color: ['#0ea5e9', '#22c55e', '#6366f1', '#f59e0b', '#ef4444', '#14b8a6'],
+            series: [{
+                type: 'pie', radius: ['42%', '66%'], center: ['50%', '44%'],
+                avoidLabelOverlap: true,
+                itemStyle: { borderColor: '#fff', borderWidth: 2 },
+                label: { formatter: '{b}\n{c} 辆' },
+                data: items
+            }]
+        }, true);
+    }
+
+    function renderHourly(hourly) {
+        hourlyChart.setOption({
+            tooltip: { trigger: 'axis', valueFormatter: v => v + ' 辆' },
+            grid: { left: 40, right: 16, top: 24, bottom: 30 },
+            xAxis: { type: 'category', data: hourly.map((_, i) => i + '时'), axisLabel: { interval: 1 } },
+            yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#eef2f8' } } },
+            series: [{
+                type: 'bar', data: hourly, barMaxWidth: 18,
+                itemStyle: {
+                    borderRadius: [5, 5, 0, 0],
+                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                        { offset: 0, color: '#38bdf8' },
+                        { offset: 1, color: '#2563eb' }
+                    ])
+                }
+            }]
+        }, true);
+    }
+
+    function renderTables(data) {
+        const recent = document.getElementById('recentBody');
+        if (!data.recent_records.length) {
+            recent.innerHTML = '<tr><td colspan="4" class="empty-state">暂无记录</td></tr>';
+        } else {
+            recent.innerHTML = data.recent_records.map(function (r) {
+                return '<tr><td><span class="plate-tag">' + PK.escapeHtml(r.plate_number) + '</span></td>' +
+                    '<td>' + PK.escapeHtml(r.entry_time.slice(5)) + '</td>' +
+                    '<td><span class="' + PK.statusClass(r.status) + '">' + r.status_label + '</span></td>' +
+                    '<td class="text-end">' + PK.money(r.amount) + ' 元</td></tr>';
+            }).join('');
+        }
+
+        const anomaly = document.getElementById('anomalyBody');
+        if (!data.pending_anomalies.length) {
+            anomaly.innerHTML = '<tr><td colspan="3" class="empty-state">没有待处理异常</td></tr>';
+        } else {
+            anomaly.innerHTML = data.pending_anomalies.map(function (a) {
+                return '<tr><td><span class="plate-tag">' + PK.escapeHtml(a.plate_number || '-') + '</span></td>' +
+                    '<td>' + PK.escapeHtml(a.type_label) + '</td>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(a.created_at) + '</td></tr>';
+            }).join('');
+        }
+
+        const card = document.getElementById('cardBody');
+        if (!data.expiring_cards.length) {
+            card.innerHTML = '<tr><td colspan="3" class="empty-state">7 天内没有到期的月卡</td></tr>';
+        } else {
+            card.innerHTML = data.expiring_cards.map(function (c) {
+                return '<tr><td><span class="plate-tag">' + PK.escapeHtml(c.plate_number) + '</span></td>' +
+                    '<td>' + PK.escapeHtml(c.end_date) + '</td>' +
+                    '<td class="text-end text-danger">' + c.days_left + ' 天</td></tr>';
+            }).join('');
+        }
+    }
+
+    async function load() {
+        const result = await PK.get('/api/dashboard/');
+        if (!result.status) return;
+        const data = result.data;
+        const m = data.metrics;
+        document.getElementById('lotName').textContent = data.lot_name;
+        document.getElementById('updatedAt').textContent = data.updated_at;
+        document.getElementById('mEntries').innerHTML = m.entries_today + '<small>辆</small>';
+        document.getElementById('mExits').innerHTML = m.exits_today + '<small>辆</small>';
+        document.getElementById('mOnSite').innerHTML = m.on_site + '<small>辆</small>';
+        document.getElementById('mTotal').textContent = m.total_spaces;
+        document.getElementById('mOccupancy').innerHTML = m.occupancy + '<small>%</small>';
+        document.getElementById('mIncome').innerHTML = PK.money(m.income_today) + '<small>元</small>';
+        document.getElementById('mAnomalies').innerHTML = m.pending_anomalies + '<small>条</small>';
+
+        ensureCharts();
+        renderIncome(data.trend);
+        renderCarType(data.car_types);
+        renderHourly(data.hourly);
+        renderTables(data);
+        PK.refreshAnomalyBadge();
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', load);
+    window.addEventListener('resize', function () {
+        [incomeChart, carTypeChart, hourlyChart].forEach(function (chart) { if (chart) chart.resize(); });
+    });
+    load();
+})();
+</script>
+{% endblock %}

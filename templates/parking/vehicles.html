@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}车辆档案 · 智慧停车管理系统{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">车辆档案
+            <small>维护车牌、车主信息与车辆照片，月卡车辆出场自动免费</small>
+        </h1>
+    </div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary btn-sm" id="addBtn">+ 新增车辆</button>
+    </div>
+</div>
+
+<div class="sp-card">
+    <div class="card-body">
+        <div class="filter-bar mb-3">
+            <input type="text" class="form-control form-control-sm" id="keyword" placeholder="搜索车牌 / 车主 / 手机号">
+            <button class="btn btn-sm btn-primary" id="searchBtn">查询</button>
+            <button class="btn btn-sm btn-light" id="resetBtn">重置</button>
+            <span class="mini-note ms-auto" id="summary">共 0 辆车</span>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table sp-table">
+                <thead>
+                <tr>
+                    <th style="width:70px">照片</th>
+                    <th>车牌号</th>
+                    <th>车主</th>
+                    <th>手机号</th>
+                    <th>车型</th>
+                    <th>月卡</th>
+                    <th>状态</th>
+                    <th>登记时间</th>
+                    <th style="width:120px" class="text-end">操作</th>
+                </tr>
+                </thead>
+                <tbody id="tableBody">
+                <tr><td colspan="9" class="empty-state">加载中…</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="pager"></div>
+    </div>
+</div>
+
+<!-- 新增 / 编辑共用弹窗 -->
+<div class="modal fade" id="vehicleModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">新增车辆</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="vehicleForm" novalidate>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="vehicleId">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">车牌号 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" name="plate_number" id="plateNumber"
+                                   placeholder="如：京A12345" maxlength="10" autocomplete="off">
+                            <div class="mini-note mt-1" id="plateHint">中国车牌：省份简称 + 字母 + 5~6 位</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">车主姓名 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" name="owner_name" placeholder="请输入车主姓名" maxlength="32">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">手机号 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" name="phone" placeholder="11 位手机号" maxlength="11">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">车型</label>
+                            <select class="form-select" name="car_type">
+                                {% for value, label in car_types %}
+                                <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">状态</label>
+                            <select class="form-select" name="status">
+                                {% for value, label in status_choices %}
+                                <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-7">
+                            <label class="form-label">车辆照片</label>
+                            <input type="file" class="form-control" name="photo" accept="image/*" id="photoInput">
+                            <div class="mini-note mt-1">支持 jpg/png，建议 4MB 以内；不选则保留原照片</div>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label">照片预览</label>
+                            <div>
+                                <img id="photoPreview" class="table-img-preview" alt="照片预览"
+                                     style="width:150px;height:96px;object-fit:cover;background:#f1f5f9">
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">备注</label>
+                            <input type="text" class="form-control" name="remark" placeholder="选填" maxlength="128">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="saveBtn">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- 图片查看 -->
+<div class="modal fade" id="imageModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-body text-center">
+                <img id="imageModalImg" class="table-img-preview" alt="车辆照片">
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const form = document.getElementById('vehicleForm');
+    const modalEl = document.getElementById('vehicleModal');
+    const modal = new bootstrap.Modal(modalEl);
+    const imageModal = new bootstrap.Modal(document.getElementById('imageModal'));
+    let currentPage = 1;
+    let keyword = '';
+
+    function photoCell(vehicle) {
+        if (!vehicle.photo) {
+            return '<span class="text-secondary mini-note">无</span>';
+        }
+        return '<img src="' + vehicle.photo + '" class="thumb js-photo" data-src="' + vehicle.photo + '" alt="车辆照片">';
+    }
+
+    async function load(page) {
+        currentPage = page || currentPage;
+        const result = await PK.get('/api/vehicles/', { q: keyword, page: currentPage });
+        if (!result.status) return;
+        const data = result.data;
+        const body = document.getElementById('tableBody');
+        if (!data.list.length) {
+            body.innerHTML = '<tr><td colspan="9" class="empty-state">没有符合条件的车辆</td></tr>';
+        } else {
+            body.innerHTML = data.list.map(function (v) {
+                return '<tr>' +
+                    '<td>' + photoCell(v) + '</td>' +
+                    '<td><span class="plate-tag">' + PK.escapeHtml(v.plate_number) + '</span></td>' +
+                    '<td>' + PK.escapeHtml(v.owner_name) + '</td>' +
+                    '<td>' + PK.escapeHtml(v.phone) + '</td>' +
+                    '<td>' + PK.escapeHtml(v.car_type_label) + '</td>' +
+                    '<td>' + (v.has_card ? '<span class="status-badge status-monthly">有效月卡</span>' : '<span class="text-secondary mini-note">无</span>') + '</td>' +
+                    '<td><span class="' + (v.status === 'active' ? 'status-badge status-active' : 'status-badge status-expired') + '">' + v.status_label + '</span></td>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(v.created_at) + '</td>' +
+                    '<td class="text-end">' +
+                    '<button class="btn btn-sm btn-outline-primary js-edit" data-id="' + v.id + '">编辑</button> ' +
+                    '<button class="btn btn-sm btn-outline-danger js-delete" data-id="' + v.id + '" data-plate="' + PK.escapeHtml(v.plate_number) + '">删除</button>' +
+                    '</td></tr>';
+            }).join('');
+        }
+        document.getElementById('summary').textContent = '共 ' + data.total + ' 辆车';
+        PK.renderPager('pager', data, load);
+        bindRows(data.list);
+    }
+
+    function bindRows(list) {
+        document.querySelectorAll('.js-edit').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const vehicle = list.find(v => String(v.id) === this.dataset.id);
+                if (vehicle) openModal(vehicle);
+            });
+        });
+        document.querySelectorAll('.js-delete').forEach(function (btn) {
+            btn.addEventListener('click', async function () {
+                const ok = await PK.confirm('确定删除车辆「' + this.dataset.plate + '」吗？删除后不可恢复。', '删除车辆');
+                if (!ok) return;
+                const result = await PK.post('/api/vehicles/' + this.dataset.id + '/delete/');
+                if (result.status) {
+                    PK.toast(result.message || '删除成功');
+                    load(currentPage);
+                } else {
+                    PK.toast(result.error, 'error');
+                }
+            });
+        });
+        document.querySelectorAll('.js-photo').forEach(function (img) {
+            img.addEventListener('click', function () {
+                document.getElementById('imageModalImg').src = this.dataset.src;
+                imageModal.show();
+            });
+        });
+    }
+
+    function openModal(vehicle) {
+        PK.clearErrors(form);
+        form.reset();
+        document.getElementById('photoPreview').removeAttribute('src');
+        document.getElementById('vehicleId').value = vehicle ? vehicle.id : '';
+        document.getElementById('modalTitle').textContent = vehicle ? '编辑车辆' : '新增车辆';
+        if (vehicle) {
+            form.plate_number.value = vehicle.plate_number;
+            form.owner_name.value = vehicle.owner_name;
+            form.phone.value = vehicle.phone;
+            form.car_type.value = vehicle.car_type;
+            form.status.value = vehicle.status;
+            form.remark.value = vehicle.remark || '';
+            if (vehicle.photo) document.getElementById('photoPreview').src = vehicle.photo;
+        }
+        modal.show();
+    }
+
+    // 车牌实时校验
+    form.plate_number.addEventListener('input', function () {
+        const value = this.value.trim().toUpperCase();
+        const hint = document.getElementById('plateHint');
+        if (!value) {
+            hint.textContent = '中国车牌：省份简称 + 字母 + 5~6 位';
+            hint.className = 'mini-note mt-1';
+            return;
+        }
+        if (PK.checkPlate(value)) {
+            hint.textContent = '车牌格式正确';
+            hint.className = 'mini-note mt-1 text-success';
+        } else {
+            hint.textContent = '车牌格式不正确，例如：京A12345 / 粤B12345D';
+            hint.className = 'mini-note mt-1 text-danger';
+        }
+    });
+
+    document.getElementById('photoInput').addEventListener('change', function () {
+        const file = this.files[0];
+        if (file) document.getElementById('photoPreview').src = URL.createObjectURL(file);
+    });
+
+    form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        const formData = new FormData(form);
+        const result = await PK.post('/api/vehicles/save/', formData);
+        if (result.status) {
+            modal.hide();
+            PK.toast(result.message || '保存成功');
+            load(currentPage);
+        } else {
+            PK.showErrors(form, result.errors);
+            PK.toast(result.error || '保存失败', 'error');
+        }
+    });
+
+    document.getElementById('addBtn').addEventListener('click', function () { openModal(null); });
+    document.getElementById('searchBtn').addEventListener('click', function () {
+        keyword = document.getElementById('keyword').value.trim();
+        load(1);
+    });
+    document.getElementById('keyword').addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            keyword = this.value.trim();
+            load(1);
+        }
+    });
+    document.getElementById('resetBtn').addEventListener('click', function () {
+        document.getElementById('keyword').value = '';
+        keyword = '';
+        load(1);
+    });
+
+    load(1);
+})();
+</script>
+{% endblock %}

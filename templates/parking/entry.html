@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}车辆入场 · 智慧停车管理系统{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">车辆入场
+            <small>抓拍车头照片 → 自动识别车牌 → 生成在场记录</small>
+        </h1>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="mini-note">识别引擎：</span>
+        <span class="status-badge status-expired" id="engineBadge">检测中…</span>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'parking:exit' %}">去出场 →</a>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-7">
+        <div class="sp-card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>入口摄像头</span>
+                <span class="mini-note" id="capacityText">在场车辆 -- / --</span>
+            </div>
+            <div class="card-body">
+                <div class="camera-stage" id="stage">
+                    <video id="video" autoplay playsinline muted></video>
+                    <canvas id="canvas"></canvas>
+                    <img id="snapshot" alt="抓拍图">
+                    <div class="camera-placeholder" id="placeholder">
+                        <div class="mb-2">
+                            <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" style="opacity:.6">
+                                <path d="M3 8h3.2l1.5-2.2h8.6L17.8 8H21v11.2H3z"></path>
+                                <circle cx="12" cy="13.4" r="3.5"></circle>
+                            </svg>
+                        </div>
+                        点击“开启摄像头”调用本机摄像头<br>
+                        也可以直接上传一张车头照片，或手工输入车牌
+                    </div>
+                </div>
+                <div class="camera-toolbar">
+                    <button class="btn btn-primary btn-sm" id="startBtn">开启摄像头</button>
+                    <button class="btn btn-success btn-sm" id="captureBtn" disabled>抓拍并识别</button>
+                    <label class="btn btn-outline-secondary btn-sm mb-0">
+                        上传照片<input type="file" id="fileInput" accept="image/*" hidden>
+                    </label>
+                    <button class="btn btn-light btn-sm" id="stopBtn">关闭摄像头</button>
+                </div>
+                <div class="mini-note mt-2">
+                    说明：必须通过 127.0.0.1 或 localhost 访问才允许调用摄像头；同一车牌 {{ idempotent }} 秒内重复识别视为幂等，不会重复建单。
+                </div>
+                <div class="mini-note mt-1">
+                    没有摄像头？用演示车牌图片直接体验识别：
+                    <button class="btn btn-link btn-sm p-0 js-demo" data-src="{% static 'demo/entry_1.jpg' %}">京C66888</button>
+                    ·
+                    <button class="btn btn-link btn-sm p-0 js-demo" data-src="{% static 'demo/entry_2.jpg' %}">京J78901</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-5">
+        <div class="sp-card h-100">
+            <div class="card-header">识别结果与确认</div>
+            <div class="card-body">
+                <div class="result-panel mb-3">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="mini-note">识别车牌</div>
+                            <div class="plate-big" id="plateText">--</div>
+                        </div>
+                        <span class="status-badge status-expired" id="confidenceBadge">未识别</span>
+                    </div>
+                    <div class="mt-2">
+                        <div class="kv"><span>置信度</span><span id="confidenceText">--</span></div>
+                        <div class="kv"><span>识别耗时</span><span id="elapsedText">--</span></div>
+                        <div class="kv"><span>车牌框</span><span id="boxText">--</span></div>
+                        <div class="kv"><span>抓拍时间</span><span id="timeText">--</span></div>
+                    </div>
+                </div>
+
+                <div id="messageBox" class="alert alert-light border mb-3">
+                    <span class="mini-note">等待抓拍：识别成功后会自动完成入场；置信度偏低时需要人工核对车牌。</span>
+                </div>
+
+                <label class="form-label">人工确认车牌（识别失败或车牌有误时填写）</label>
+                <div class="input-group mb-2">
+                    <input type="text" class="form-control" id="manualPlate" placeholder="例如：京A12345"
+                           list="vehiclePlates" maxlength="10" autocomplete="off">
+                    <button class="btn btn-primary" id="manualBtn">确认入场</button>
+                </div>
+                <datalist id="vehiclePlates">
+                    {% for vehicle in vehicles %}
+                    <option value="{{ vehicle.plate_number }}">{{ vehicle.owner_name }}</option>
+                    {% endfor %}
+                </datalist>
+                <div class="mini-note" id="manualHint">提示：人工确认后记录会标记为“人工录入”。</div>
+
+                <hr class="my-3">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="mini-note">最近入场记录</span>
+                    <a class="mini-note text-decoration-none" href="{% url 'parking:records' %}">全部记录 →</a>
+                </div>
+                <div class="table-responsive mt-1">
+                    <table class="table sp-table">
+                        <thead><tr><th>车牌</th><th>入场时间</th><th>状态</th></tr></thead>
+                        <tbody id="recentBody">
+                        <tr><td colspan="3" class="empty-state">暂无数据</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/camera.js' %}"></script>
+<script>
+(function () {
+    const camera = new GateCamera({
+        stageId: 'stage', videoId: 'video', canvasId: 'canvas',
+        snapshotId: 'snapshot', placeholderId: 'placeholder'
+    });
+    let pendingFile = null;
+
+    const startBtn = document.getElementById('startBtn');
+    const captureBtn = document.getElementById('captureBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const manualPlate = document.getElementById('manualPlate');
+
+    function setMessage(html, type) {
+        const box = document.getElementById('messageBox');
+        box.className = 'alert alert-' + (type || 'light') + (type ? '' : ' border') + ' mb-3';
+        box.innerHTML = html;
+    }
+
+    function updateResult(payload) {
+        if (!payload) return;
+        document.getElementById('plateText').textContent = payload.plate || '--';
+        const confidence = Number(payload.confidence || 0);
+        document.getElementById('confidenceText').textContent = confidence ? (confidence * 100).toFixed(2) + '%' : '--';
+        document.getElementById('elapsedText').textContent = payload.elapsed_ms ? payload.elapsed_ms + ' ms' : '--';
+        document.getElementById('boxText').textContent = payload.box ? payload.box.join(', ') : '--';
+        document.getElementById('timeText').textContent = new Date().toLocaleTimeString('zh-CN');
+        const badge = document.getElementById('confidenceBadge');
+        if (!confidence) {
+            badge.className = 'status-badge status-expired';
+            badge.textContent = '未识别';
+        } else if (confidence >= {{ threshold }}) {
+            badge.className = 'status-badge status-paid';
+            badge.textContent = '置信度正常';
+        } else {
+            badge.className = 'status-badge status-pending';
+            badge.textContent = '置信度偏低';
+        }
+        if (payload.image_url) camera.showPhoto(payload.image_url);
+        if (payload.plate) manualPlate.value = payload.plate;
+    }
+
+    function recordInfo(record) {
+        if (!record) return '';
+        return '<div class="mt-2 small">记录号 <b>' + PK.escapeHtml(record.record_no) + '</b> · 入场时间 <b>' +
+            PK.escapeHtml(record.entry_time) + '</b> · 状态 <b>' + record.status_label + '</b></div>';
+    }
+
+    function handleResult(result) {
+        updateResult(result.data || {});
+        if (result.status) {
+            setMessage('<div class="fw-semibold text-success">' + PK.escapeHtml(result.message || '入场成功') +
+                '</div>' + recordInfo(result.data && result.data.record), 'success');
+            PK.toast(result.message || '入场成功');
+            loadRecent();
+            loadCapacity();
+            return;
+        }
+        const data = result.data || {};
+        if (result.code === 'low_confidence') {
+            setMessage('<div class="fw-semibold text-warning">识别置信度偏低，请人工核对车牌</div>' +
+                '<div class="small mt-1">系统建议车牌：<b>' + PK.escapeHtml(data.plate || '') +
+                '</b>，请确认无误后点击“确认入场”。</div>', 'warning');
+        } else if (result.code === 'recognize_failed') {
+            setMessage('<div class="fw-semibold text-warning">' + PK.escapeHtml(result.error || '识别失败') +
+                '</div><div class="small mt-1">请在右侧手工输入车牌后确认入场。</div>', 'warning');
+        } else {
+            setMessage('<div class="fw-semibold text-danger">' + PK.escapeHtml(result.error || '入场失败') + '</div>', 'danger');
+        }
+    }
+
+    async function send(blob, plate) {
+        const formData = new FormData();
+        if (blob) formData.append('image', blob, 'entry.jpg');
+        if (plate) formData.append('plate', plate);
+        const result = await PK.post('/api/parking/entry/', formData);
+        handleResult(result);
+    }
+
+    startBtn.addEventListener('click', async function () {
+        try {
+            await camera.start();
+            captureBtn.disabled = false;
+            this.disabled = true;
+            setMessage('摄像头已开启，请把车头对准画面后点击“抓拍并识别”。', 'info');
+        } catch (error) {
+            setMessage('无法开启摄像头：' + PK.escapeHtml(error.message) +
+                '<div class="small mt-1">可以改用“上传照片”或手工输入车牌完成入场。</div>', 'warning');
+        }
+    });
+
+    stopBtn.addEventListener('click', function () {
+        camera.stop();
+        captureBtn.disabled = true;
+        startBtn.disabled = false;
+        camera.reset();
+    });
+
+    captureBtn.addEventListener('click', async function () {
+        try {
+            this.disabled = true;
+            this.textContent = '识别中…';
+            const blob = await camera.capture();
+            await send(blob, '');
+        } catch (error) {
+            PK.toast(error.message, 'error');
+        } finally {
+            this.disabled = false;
+            this.textContent = '抓拍并识别';
+        }
+    });
+
+    document.getElementById('fileInput').addEventListener('change', async function () {
+        const file = this.files[0];
+        if (!file) return;
+        pendingFile = file;
+        camera.showLocalFile(file);
+        await send(file, '');
+        this.value = '';
+    });
+
+    // 演示图片：走真实的“上传 -> 识别 -> 建单”流程
+    document.querySelectorAll('.js-demo').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const response = await fetch(this.dataset.src);
+            const blob = await response.blob();
+            const file = new File([blob], 'demo.jpg', { type: blob.type || 'image/jpeg' });
+            pendingFile = file;
+            camera.showLocalFile(file);
+            await send(file, '');
+        });
+    });
+
+    manualPlate.addEventListener('input', function () {
+        const value = this.value.trim().toUpperCase();
+        const hint = document.getElementById('manualHint');
+        if (!value) {
+            hint.className = 'mini-note';
+            hint.textContent = '提示：人工确认后记录会标记为“人工录入”。';
+        } else if (PK.checkPlate(value)) {
+            hint.className = 'mini-note text-success';
+            hint.textContent = '车牌格式正确，可以确认入场';
+        } else {
+            hint.className = 'mini-note text-danger';
+            hint.textContent = '车牌格式不正确，例如：京A12345';
+        }
+    });
+
+    document.getElementById('manualBtn').addEventListener('click', async function () {
+        const plate = manualPlate.value.trim().toUpperCase();
+        if (!PK.checkPlate(plate)) {
+            PK.toast('请输入正确的车牌号，例如：京A12345', 'warning');
+            manualPlate.focus();
+            return;
+        }
+        const ok = await PK.confirm('确认让车辆「' + plate + '」入场吗？该记录会标记为人工录入。', '确认入场');
+        if (!ok) return;
+        await send(pendingFile && camera.hasPhoto ? pendingFile : null, plate);
+    });
+
+    async function loadRecent() {
+        const result = await PK.get('/api/records/', { page_size: 5 }, { silent: true });
+        if (!result.status) return;
+        const body = document.getElementById('recentBody');
+        if (!result.data.list.length) {
+            body.innerHTML = '<tr><td colspan="3" class="empty-state">暂无数据</td></tr>';
+            return;
+        }
+        body.innerHTML = result.data.list.map(function (r) {
+            return '<tr><td><span class="plate-tag">' + PK.escapeHtml(r.plate_number) + '</span></td>' +
+                '<td class="text-secondary">' + PK.escapeHtml(r.entry_time.slice(5)) + '</td>' +
+                '<td><span class="' + PK.statusClass(r.status) + '">' + r.status_label + '</span></td></tr>';
+        }).join('');
+    }
+
+    async function loadCapacity() {
+        const result = await PK.get('/api/dashboard/', {}, { silent: true });
+        if (!result.status) return;
+        const m = result.data.metrics;
+        document.getElementById('capacityText').textContent =
+            '在场车辆 ' + m.on_site + ' / ' + m.total_spaces + '（占用率 ' + m.occupancy + '%）';
+    }
+
+    async function loadEngine() {
+        const result = await PK.get('/api/engine/status/', {}, { silent: true });
+        const badge = document.getElementById('engineBadge');
+        if (result.status && result.data.available) {
+            badge.className = 'status-badge status-paid';
+            badge.textContent = result.data.engine;
+            badge.title = '识别阈值 ' + result.data.threshold;
+        } else {
+            badge.className = 'status-badge status-abnormal';
+            badge.textContent = '识别不可用';
+            badge.title = (result.data && result.data.error) || '';
+        }
+    }
+
+    loadRecent();
+    loadCapacity();
+    loadEngine();
+})();
+</script>
+{% endblock %}

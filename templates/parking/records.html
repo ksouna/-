@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}停车记录 · 智慧停车管理系统{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">停车记录台账
+            <small>按车牌、状态、日期区间筛选，支持导出当前筛选结果</small>
+        </h1>
+    </div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-primary btn-sm" id="exportBtn">导出 Excel</button>
+    </div>
+</div>
+
+<div class="sp-card">
+    <div class="card-body">
+        <div class="filter-bar mb-3">
+            <input type="text" class="form-control form-control-sm" id="keyword" placeholder="车牌号 / 记录号">
+            <select class="form-select form-select-sm" id="statusFilter">
+                <option value="">全部状态</option>
+                {% for value, label in status_choices %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+            <input type="date" class="form-control form-control-sm" id="dateFrom" title="入场开始日期">
+            <span class="text-secondary">至</span>
+            <input type="date" class="form-control form-control-sm" id="dateTo" title="入场结束日期">
+            <button class="btn btn-sm btn-primary" id="searchBtn">查询</button>
+            <button class="btn btn-sm btn-light" id="resetBtn">重置</button>
+            <span class="mini-note ms-auto" id="summary">共 0 条记录</span>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table sp-table">
+                <thead>
+                <tr>
+                    <th>记录号</th>
+                    <th>车牌号</th>
+                    <th>入场时间</th>
+                    <th>出场时间</th>
+                    <th>时长</th>
+                    <th>金额</th>
+                    <th>状态</th>
+                    <th>来源</th>
+                    <th>操作员</th>
+                    <th class="text-end">详情</th>
+                </tr>
+                </thead>
+                <tbody id="tableBody">
+                <tr><td colspan="10" class="empty-state">加载中…</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="pager"></div>
+    </div>
+</div>
+
+<!-- 详情 -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">停车记录详情</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="detailBody"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const params = new URLSearchParams(window.location.search);
+    let currentPage = 1;
+    let filters = {
+        q: params.get('q') || '',
+        status: params.get('status') || '',
+        date_from: params.get('date_from') || '',
+        date_to: params.get('date_to') || ''
+    };
+    const detailModal = new bootstrap.Modal(document.getElementById('detailModal'));
+
+    document.getElementById('keyword').value = filters.q;
+    document.getElementById('statusFilter').value = filters.status;
+    document.getElementById('dateFrom').value = filters.date_from;
+    document.getElementById('dateTo').value = filters.date_to;
+
+    async function load(page) {
+        currentPage = page || currentPage;
+        const result = await PK.get('/api/records/', Object.assign({ page: currentPage }, filters));
+        if (!result.status) return;
+        const data = result.data;
+        const body = document.getElementById('tableBody');
+        if (!data.list.length) {
+            body.innerHTML = '<tr><td colspan="10" class="empty-state">没有符合条件的记录</td></tr>';
+        } else {
+            body.innerHTML = data.list.map(function (r) {
+                return '<tr>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(r.record_no) + '</td>' +
+                    '<td><span class="plate-tag">' + PK.escapeHtml(r.plate_number) + '</span></td>' +
+                    '<td>' + PK.escapeHtml(r.entry_time) + '</td>' +
+                    '<td>' + PK.escapeHtml(r.exit_time || '—') + '</td>' +
+                    '<td>' + PK.escapeHtml(r.duration_text) + '</td>' +
+                    '<td>' + PK.money(r.amount) + ' 元</td>' +
+                    '<td><span class="' + PK.statusClass(r.status) + '">' + r.status_label + '</span></td>' +
+                    '<td class="text-secondary">' + r.source_label + '</td>' +
+                    '<td class="text-secondary">' + PK.escapeHtml(r.exit_operator || r.entry_operator || '') + '</td>' +
+                    '<td class="text-end"><button class="btn btn-sm btn-outline-primary js-detail" data-id="' + r.id + '">查看</button></td>' +
+                    '</tr>';
+            }).join('');
+        }
+        document.getElementById('summary').textContent = '共 ' + data.total + ' 条记录';
+        PK.renderPager('pager', data, load);
+        document.querySelectorAll('.js-detail').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const record = data.list.find(r => String(r.id) === this.dataset.id);
+                if (record) showDetail(record);
+            });
+        });
+    }
+
+    function showDetail(r) {
+        let html = '<div class="row g-3">';
+        html += '<div class="col-md-6">' +
+            '<div class="kv"><span>记录号</span><span>' + PK.escapeHtml(r.record_no) + '</span></div>' +
+            '<div class="kv"><span>车牌号</span><span>' + PK.escapeHtml(r.plate_number) + '</span></div>' +
+            '<div class="kv"><span>车主</span><span>' + PK.escapeHtml(r.owner_name || '未登记') + '</span></div>' +
+            '<div class="kv"><span>入场时间</span><span>' + PK.escapeHtml(r.entry_time) + '</span></div>' +
+            '<div class="kv"><span>出场时间</span><span>' + PK.escapeHtml(r.exit_time || '未出场') + '</span></div>' +
+            '</div><div class="col-md-6">' +
+            '<div class="kv"><span>停车时长</span><span>' + PK.escapeHtml(r.duration_text) + '</span></div>' +
+            '<div class="kv"><span>应收金额</span><span class="text-success">' + PK.money(r.amount) + ' 元</span></div>' +
+            '<div class="kv"><span>状态</span><span>' + r.status_label + '</span></div>' +
+            '<div class="kv"><span>来源</span><span>' + r.source_label + '</span></div>' +
+            '<div class="kv"><span>操作员</span><span>' + PK.escapeHtml((r.entry_operator || '-') + ' / ' + (r.exit_operator || '-')) + '</span></div>' +
+            '</div>';
+        html += '<div class="col-md-6"><div class="mini-note mb-1">入场抓拍（置信度 ' + (r.entry_confidence ? (r.entry_confidence * 100).toFixed(1) + '%' : '—') + '）</div>' +
+            (r.entry_image ? '<img src="' + r.entry_image + '" class="table-img-preview">' : '<div class="empty-state">无入场抓拍</div>') + '</div>';
+        html += '<div class="col-md-6"><div class="mini-note mb-1">出场抓拍（置信度 ' + (r.exit_confidence ? (r.exit_confidence * 100).toFixed(1) + '%' : '—') + '）</div>' +
+            (r.exit_image ? '<img src="' + r.exit_image + '" class="table-img-preview">' : '<div class="empty-state">无出场抓拍</div>') + '</div>';
+        html += '<div class="col-12"><div class="mini-note mb-1">计费明细</div><pre class="billing-detail">' +
+            PK.escapeHtml(r.billing_detail || '（无）') + '</pre></div>';
+        html += '</div>';
+        document.getElementById('detailBody').innerHTML = html;
+        detailModal.show();
+    }
+
+    document.getElementById('searchBtn').addEventListener('click', function () {
+        filters = {
+            q: document.getElementById('keyword').value.trim(),
+            status: document.getElementById('statusFilter').value,
+            date_from: document.getElementById('dateFrom').value,
+            date_to: document.getElementById('dateTo').value
+        };
+        load(1);
+    });
+
+    document.getElementById('keyword').addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            document.getElementById('searchBtn').click();
+        }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', function () {
+        document.getElementById('keyword').value = '';
+        document.getElementById('statusFilter').value = '';
+        document.getElementById('dateFrom').value = '';
+        document.getElementById('dateTo').value = '';
+        filters = { q: '', status: '', date_from: '', date_to: '' };
+        load(1);
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', function () {
+        const query = new URLSearchParams();
+        Object.keys(filters).forEach(function (key) {
+            if (filters[key]) query.append(key, filters[key]);
+        });
+        window.location.href = '/records/export/?' + query.toString();
+    });
+
+    load(1);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}车辆出场 · 智慧停车管理系统{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">车辆出场与计费
+            <small>自动配对入场记录，按规则计算停车费；无入场记录可人工补录</small>
+        </h1>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="mini-note">识别引擎：</span>
+        <span class="status-badge status-expired" id="engineBadge">检测中…</span>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'parking:entry' %}">去入场 →</a>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-7">
+        <div class="sp-card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>出口摄像头</span>
+                <span class="mini-note">
+                    免费 {{ rule.free_minutes }} 分钟 · 首 {{ rule.first_period_minutes }} 分钟 {{ rule.first_amount|floatformat:0 }} 元 ·
+                    之后 {{ rule.hourly_amount|floatformat:0 }} 元/小时 · 日封顶 {{ rule.daily_cap|floatformat:0 }} 元
+                </span>
+            </div>
+            <div class="card-body">
+                <div class="camera-stage" id="stage">
+                    <video id="video" autoplay playsinline muted></video>
+                    <canvas id="canvas"></canvas>
+                    <img id="snapshot" alt="抓拍图">
+                    <div class="camera-placeholder" id="placeholder">
+                        <div class="mb-2">
+                            <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor"
+                                 stroke-width="1.6" style="opacity:.6">
+                                <path d="M3 8h3.2l1.5-2.2h8.6L17.8 8H21v11.2H3z"></path>
+                                <circle cx="12" cy="13.4" r="3.5"></circle>
+                            </svg>
+                        </div>
+                        点击“开启摄像头”抓拍出口车头照片<br>
+                        识别后自动计算停车时长与费用
+                    </div>
+                </div>
+                <div class="camera-toolbar">
+                    <button class="btn btn-primary btn-sm" id="startBtn">开启摄像头</button>
+                    <button class="btn btn-success btn-sm" id="captureBtn" disabled>抓拍并结算</button>
+                    <label class="btn btn-outline-secondary btn-sm mb-0">
+                        上传照片<input type="file" id="fileInput" accept="image/*" hidden>
+                    </label>
+                    <button class="btn btn-light btn-sm" id="stopBtn">关闭摄像头</button>
+                </div>
+                <div class="mini-note mt-2">
+                    计费示例：停车 90 分钟 = 首 60 分钟 5 元 + 30 分钟按 15 分钟计 2 个单位（1 元）= 6 元；跨天按自然日分别计算并各自封顶。
+                </div>
+                <div class="mini-note mt-1">
+                    没有摄像头？用演示车牌图片直接体验结算：
+                    <button class="btn btn-link btn-sm p-0 js-demo" data-src="{% static 'demo/exit_1.jpg' %}">京E34567</button>
+                    ·
+                    <button class="btn btn-link btn-sm p-0 js-demo" data-src="{% static 'demo/exit_2.jpg' %}">京F45678</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-5">
+        <div class="sp-card h-100">
+            <div class="card-header">结算信息</div>
+            <div class="card-body">
+                <div class="result-panel mb-3">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="mini-note">出场车牌</div>
+                            <div class="plate-big" id="plateText">--</div>
+                        </div>
+                        <div class="text-end">
+                            <div class="mini-note">应收金额</div>
+                            <div class="fs-3 fw-bold text-success" id="amountText">--</div>
+                        </div>
+                    </div>
+                    <div class="mt-2">
+                        <div class="kv"><span>置信度</span><span id="confidenceText">--</span></div>
+                        <div class="kv"><span>识别耗时</span><span id="elapsedText">--</span></div>
+                        <div class="kv"><span>停车时长</span><span id="durationText">--</span></div>
+                        <div class="kv"><span>状态</span><span id="statusText">--</span></div>
+                    </div>
+                </div>
+
+                <div id="messageBox" class="alert alert-light border mb-3">
+                    <span class="mini-note">等待抓拍：识别成功后自动结算并生成出场记录。</span>
+                </div>
+
+                <label class="form-label">人工确认车牌</label>
+                <div class="input-group mb-2">
+                    <input type="text" class="form-control" id="manualPlate" placeholder="例如：京A12345"
+                           maxlength="10" autocomplete="off">
+                    <button class="btn btn-primary" id="manualBtn">确认出场</button>
+                </div>
+                <div class="mini-note mb-3" id="manualHint">识别失败时可人工输入车牌，记录会标记为“人工录入”。</div>
+
+                <div id="billingBox" class="d-none">
+                    <div class="mini-note mb-1">计费明细</div>
+                    <pre class="billing-detail" id="billingDetail"></pre>
+                </div>
+
+                <button class="btn btn-outline-warning btn-sm w-100 mt-3" id="settleBtn">
+                    无入场记录？人工补录入场时间结算
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 人工补录结算 -->
+<div class="modal fade" id="settleModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">人工补录并结算</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="settleForm" novalidate>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">车牌号 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" name="plate" id="settlePlate" placeholder="京A12345" maxlength="10">
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label">入场时间 <span class="text-danger">*</span></label>
+                            <input type="datetime-local" class="form-control" name="entry_time" id="settleEntry">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">出场时间</label>
+                            <input type="datetime-local" class="form-control" name="exit_time" id="settleExit">
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <label class="form-label">备注</label>
+                        <input type="text" class="form-control" name="remark" maxlength="120" placeholder="如：设备故障，人工补录">
+                    </div>
+                    <div class="alert alert-light border mt-3 mb-0 mini-note">
+                        补录后系统会按计费规则重新计算费用，并生成“人工录入”记录。
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-warning btn-sm">确认结算</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/camera.js' %}"></script>
+<script>
+(function () {
+    const camera = new GateCamera({
+        stageId: 'stage', videoId: 'video', canvasId: 'canvas',
+        snapshotId: 'snapshot', placeholderId: 'placeholder'
+    });
+    const settleModal = new bootstrap.Modal(document.getElementById('settleModal'));
+    const settleForm = document.getElementById('settleForm');
+    const startBtn = document.getElementById('startBtn');
+    const captureBtn = document.getElementById('captureBtn');
+    const manualPlate = document.getElementById('manualPlate');
+    let lastImageUrl = '';
+
+    function setMessage(html, type) {
+        const box = document.getElementById('messageBox');
+        box.className = 'alert alert-' + (type || 'light') + (type ? '' : ' border') + ' mb-3';
+        box.innerHTML = html;
+    }
+
+    function updateResult(payload) {
+        if (!payload) return;
+        lastImageUrl = payload.image_url || lastImageUrl;
+        document.getElementById('plateText').textContent = payload.plate || '--';
+        document.getElementById('confidenceText').textContent =
+            payload.confidence ? (payload.confidence * 100).toFixed(2) + '%' : '--';
+        document.getElementById('elapsedText').textContent = payload.elapsed_ms ? payload.elapsed_ms + ' ms' : '--';
+        if (payload.image_url) camera.showPhoto(payload.image_url);
+        if (payload.plate) {
+            manualPlate.value = payload.plate;
+            document.getElementById('settlePlate').value = payload.plate;
+        }
+    }
+
+    function showReceipt(data) {
+        document.getElementById('amountText').textContent = PK.money(data.amount) + ' 元';
+        document.getElementById('durationText').textContent = data.duration_text || '--';
+        document.getElementById('statusText').textContent = data.status_label || '--';
+        document.getElementById('billingDetail').textContent = data.billing_detail || '（无明细）';
+        document.getElementById('billingBox').classList.remove('d-none');
+    }
+
+    function handleResult(result) {
+        updateResult(result.data || {});
+        const data = result.data || {};
+        if (result.status) {
+            showReceipt(data);
+            setMessage('<div class="fw-semibold text-success">' + PK.escapeHtml(result.message || '出场成功') +
+                '</div><div class="small mt-1">记录号 ' + PK.escapeHtml((data.record && data.record.record_no) || '') +
+                ' · 出场时间 ' + PK.escapeHtml((data.record && data.record.exit_time) || '') + '</div>', 'success');
+            PK.toast(result.message || '出场成功');
+            return;
+        }
+        if (result.code === 'no_entry') {
+            setMessage('<div class="fw-semibold text-warning">未找到入场记录</div>' +
+                '<div class="small mt-1">已记录“无入场记录”异常，请点击下方按钮补录入场时间后结算。</div>', 'warning');
+            openSettle(data.plate || manualPlate.value);
+            return;
+        }
+        if (result.code === 'low_confidence') {
+            setMessage('<div class="fw-semibold text-warning">识别置信度偏低，请人工核对车牌</div>' +
+                '<div class="small mt-1">系统建议车牌：<b>' + PK.escapeHtml(data.plate || '') +
+                '</b>，确认无误后点击“确认出场”。</div>', 'warning');
+            return;
+        }
+        if (result.code === 'recognize_failed') {
+            setMessage('<div class="fw-semibold text-warning">' + PK.escapeHtml(result.error || '识别失败') +
+                '</div><div class="small mt-1">请在右侧手工输入车牌后确认出场。</div>', 'warning');
+            return;
+        }
+        setMessage('<div class="fw-semibold text-danger">' + PK.escapeHtml(result.error || '出场失败') + '</div>', 'danger');
+    }
+
+    async function sendExit(blob, plate) {
+        const formData = new FormData();
+        if (blob) formData.append('image', blob, 'exit.jpg');
+        if (plate) formData.append('plate', plate);
+        const result = await PK.post('/api/parking/exit/', formData);
+        handleResult(result);
+    }
+
+    function pad(value) { return String(value).padStart(2, '0'); }
+
+    function toLocalInput(date) {
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+            'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+    }
+
+    function openSettle(plate) {
+        PK.clearErrors(settleForm);
+        const now = new Date();
+        const before = new Date(now.getTime() - 2 * 3600 * 1000);
+        document.getElementById('settlePlate').value = (plate || '').toUpperCase();
+        document.getElementById('settleEntry').value = toLocalInput(before);
+        document.getElementById('settleExit').value = toLocalInput(now);
+        settleModal.show();
+    }
+
+    startBtn.addEventListener('click', async function () {
+        try {
+            await camera.start();
+            captureBtn.disabled = false;
+            this.disabled = true;
+            setMessage('摄像头已开启，请将出口车头对准画面后点击“抓拍并结算”。', 'info');
+        } catch (error) {
+            setMessage('无法开启摄像头：' + PK.escapeHtml(error.message) +
+                '<div class="small mt-1">可以改用“上传照片”或手工输入车牌完成结算。</div>', 'warning');
+        }
+    });
+
+    document.getElementById('stopBtn').addEventListener('click', function () {
+        camera.stop();
+        captureBtn.disabled = true;
+        startBtn.disabled = false;
+        camera.reset();
+    });
+
+    captureBtn.addEventListener('click', async function () {
+        try {
+            this.disabled = true;
+            this.textContent = '结算中…';
+            const blob = await camera.capture();
+            await sendExit(blob, '');
+        } catch (error) {
+            PK.toast(error.message, 'error');
+        } finally {
+            this.disabled = false;
+            this.textContent = '抓拍并结算';
+        }
+    });
+
+    document.getElementById('fileInput').addEventListener('change', async function () {
+        const file = this.files[0];
+        if (!file) return;
+        camera.showLocalFile(file);
+        await sendExit(file, '');
+        this.value = '';
+    });
+
+    // 演示图片：走真实的“上传 -> 识别 -> 结算”流程
+    document.querySelectorAll('.js-demo').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const response = await fetch(this.dataset.src);
+            const blob = await response.blob();
+            const file = new File([blob], 'demo.jpg', { type: blob.type || 'image/jpeg' });
+            camera.showLocalFile(file);
+            await sendExit(file, '');
+        });
+    });
+
+    manualPlate.addEventListener('input', function () {
+        const hint = document.getElementById('manualHint');
+        const value = this.value.trim().toUpperCase();
+        if (!value) {
+            hint.className = 'mini-note mb-3';
+            hint.textContent = '识别失败时可人工输入车牌，记录会标记为“人工录入”。';
+        } else if (PK.checkPlate(value)) {
+            hint.className = 'mini-note mb-3 text-success';
+            hint.textContent = '车牌格式正确，可以确认出场';
+        } else {
+            hint.className = 'mini-note mb-3 text-danger';
+            hint.textContent = '车牌格式不正确，例如：京A12345';
+        }
+    });
+
+    document.getElementById('manualBtn').addEventListener('click', async function () {
+        const plate = manualPlate.value.trim().toUpperCase();
+        if (!PK.checkPlate(plate)) {
+            PK.toast('请输入正确的车牌号，例如：京A12345', 'warning');
+            manualPlate.focus();
+            return;
+        }
+        const ok = await PK.confirm('确认让车辆「' + plate + '」出场并结算吗？', '确认出场');
+        if (!ok) return;
+        await sendExit(null, plate);
+    });
+
+    document.getElementById('settleBtn').addEventListener('click', function () {
+        openSettle(manualPlate.value.trim().toUpperCase());
+    });
+
+    settleForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        const formData = new FormData(settleForm);
+        const result = await PK.post('/api/parking/exit/settle/', formData);
+        if (result.status) {
+            settleModal.hide();
+            showReceipt(result.data);
+            setMessage('<div class="fw-semibold text-success">' + PK.escapeHtml(result.message) + '</div>', 'success');
+            PK.toast(result.message || '结算完成');
+        } else {
+            PK.showErrors(settleForm, result.errors);
+            PK.toast(result.error || '结算失败', 'error');
+        }
+    });
+
+    async function loadEngine() {
+        const result = await PK.get('/api/engine/status/', {}, { silent: true });
+        const badge = document.getElementById('engineBadge');
+        if (result.status && result.data.available) {
+            badge.className = 'status-badge status-paid';
+            badge.textContent = result.data.engine;
+        } else {
+            badge.className = 'status-badge status-abnormal';
+            badge.textContent = '识别不可用';
+            badge.title = (result.data && result.data.error) || '';
+        }
+    }
+
+    loadEngine();
+})();
+</script>
+{% endblock %}
